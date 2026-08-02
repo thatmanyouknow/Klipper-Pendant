@@ -1,0 +1,25 @@
+{
+  "pendant_config_version": 7,
+  "device_path": "/dev/input/by-id/usb-DaKai_2.4G_RX-event-kbd",
+  "port": 7127,
+  "moonraker_url": "http://127.0.0.1:7125",
+  "jog_steps": [
+    0.1,
+    1.0,
+    10.0
+  ],
+  "jog_step_index": 0,
+  "confirmation_seconds": 3.0,
+  "screen_controls_enabled": true,
+  "screen_pin": "CHANGE_ME",
+  "buttons": {},
+  "display": {
+    "enabled": false,
+    "driver": "tm1637",
+    "clk_gpio": 17,
+    "dio_gpio": 27,
+    "brightness": 4,
+    "colon": true,
+    "test_seconds": 2.0
+  }
+}

@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Klipper Pendant v1.2.0</title>
+<style>
+:root{
+  color-scheme:dark;
+  --bg:#0f1217;--panel:#191e26;--panel2:#11151b;--key:#2b323d;--key2:#394351;
+  --text:#eef3f8;--muted:#9aa7b6;--line:#303846;--accent:#59a9ff;--ok:#65d59a;
+  --warn:#ffd166;--danger:#ff6b6b;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{padding:16px 20px;border-bottom:1px solid var(--line);display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+h1{font-size:20px;margin:0}.version{color:var(--warn);font-size:13px}
+.badges,.toolbar,.row,.checks{display:flex;gap:9px;align-items:center;flex-wrap:wrap}
+.badge{padding:7px 10px;border-radius:999px;background:#252c36;color:var(--muted);white-space:nowrap}
+.badge.ok{color:var(--ok)}.badge.warn{color:var(--warn)}.badge.danger{color:var(--danger)}
+main{display:grid;grid-template-columns:minmax(360px,540px) minmax(330px,1fr);gap:20px;padding:20px;max-width:1260px;margin:auto}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:17px;box-shadow:0 12px 30px #0005}
+.status{padding:11px 12px;background:var(--panel2);border-radius:10px;color:var(--muted);min-height:44px;margin:12px 0}
+.position{font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+.keypad{display:grid;grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(6,72px);gap:9px}
+.key{border:1px solid #465263;background:linear-gradient(var(--key2),var(--key));border-radius:11px;color:var(--text);font-weight:750;font-size:18px;cursor:pointer;box-shadow:0 4px 0 #10141a;transition:.08s;padding:6px}
+.key:hover{filter:brightness(1.12)}
+.key:active,.key.active{transform:translateY(3px);box-shadow:0 1px 0 #10141a;border-color:var(--accent);outline:2px solid #59a9ff66}
+.key.selected{border-color:var(--warn);outline:2px solid #ffd16644}
+.key.danger-key{border-color:#8a454b}.key.screen-only{border-style:dashed;color:#b9c1cb}
+.key.small{font-size:13px}.enter{grid-column:4;grid-row:5 / span 2}
+button.action{border:0;border-radius:9px;padding:10px 13px;font-weight:750;cursor:pointer;background:var(--accent);color:#061426}
+button.secondary{background:#323b48;color:var(--text)}button.danger{background:var(--danger);color:#240506}
+button:disabled{opacity:.5;cursor:not-allowed}
+.mode.active{outline:2px solid var(--accent)}
+.editor h2,.editor h3{margin-top:0}.help{color:var(--muted);line-height:1.45}
+label.field{display:block;color:var(--muted);margin:11px 0 5px}
+input,textarea,select{width:100%;background:var(--panel2);color:var(--text);border:1px solid #3d4857;border-radius:9px;padding:9px;font:inherit}
+textarea{min-height:110px;resize:vertical;font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:9px}.grid2{display:grid;grid-template-columns:repeat(2,1fr);gap:9px}
+.checks label{display:flex;gap:6px;align-items:center;background:#252c36;padding:7px 9px;border-radius:8px;color:var(--muted)}
+.checks input{width:auto}.divider{border:0;border-top:1px solid var(--line);margin:17px 0}
+.log{margin-top:14px;background:#0b0e12;border-radius:10px;padding:11px;min-height:115px;max-height:240px;overflow:auto;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:12px}
+.notice{padding:10px;border-radius:9px;background:#282512;color:var(--warn);margin:10px 0}
+.hidden{display:none!important}
+@media(max-width:860px){main{grid-template-columns:1fr}.keypad{grid-template-rows:repeat(6,63px)}}
+</style>
+</head>
+<body>
+<header>
+  <div><h1>Klipper Pendant <span class="version">v1.2.0</span></h1></div>
+  <div class="badges">
+    <div id="stepBadge" class="badge">Step: 0.1 mm</div>
+    <div id="positionBadge" class="badge position">X 0.0 Y 0.0 Z 0.0</div>
+    <div id="displayBadge" class="badge">Display: off</div>
+    <div id="lockBadge" class="badge warn">Screen locked</div>
+    <div id="deviceBadge" class="badge">Connecting…</div>
+  </div>
+</header>
+<main>
+<section class="panel">
+  <div class="toolbar">
+    <button id="runMode" class="action mode active">Run mode</button>
+    <button id="editMode" class="action secondary mode">Edit mode</button>
+    <button id="unlock" class="action secondary">Unlock screen</button>
+  </div>
+  <div id="status" class="status">Physical controls are live. Screen controls are locked until the PIN is entered.</div>
+  <div id="keypad" class="keypad"></div>
+  <div id="log" class="log"></div>
+</section>
+
+<section class="panel editor">
+  <h2>Button setup</h2>
+  <p class="help">In <b>Run mode</b>, clicking an on-screen key runs the same assigned action as the pendant. In <b>Edit mode</b>, clicking a key selects it here. Physical controls work without unlocking the screen.</p>
+  <div class="notice">Fresh installs receive a random screen PIN. Home, QGL, Cancel, and E-STOP use a second press for confirmation.</div>
+
+  <label class="field">Key code</label>
+  <input id="keyCode" readonly>
+  <div id="physicalNote" class="help"></div>
+
+  <label class="field">Button label</label>
+  <input id="label" maxlength="40">
+
+  <label class="field">Action</label>
+  <select id="actionType">
+    <option value="none">No action</option>
+    <option value="jog">Jog movement</option>
+    <option value="step">Cycle jog step</option>
+    <option value="home">Home one axis</option>
+    <option value="gcode">G-code or macro</option>
+    <option value="park">Park at XY centre</option>
+    <option value="pause">Pause print</option>
+    <option value="resume">Resume print</option>
+    <option value="cancel">Cancel print</option>
+    <option value="emergency_stop">Emergency stop</option>
+  </select>
+
+  <label class="field">G-code or macro</label>
+  <textarea id="command" spellcheck="false"></textarea>
+
+  <div class="grid3">
+    <div><label class="field">Jog X units</label><input id="jogX" type="number" min="-1" max="1" step="1"></div>
+    <div><label class="field">Jog Y units</label><input id="jogY" type="number" min="-1" max="1" step="1"></div>
+    <div><label class="field">Jog Z units</label><input id="jogZ" type="number" min="-1" max="1" step="1"></div>
+  </div>
+
+  <div class="grid2">
+    <div><label class="field">Home axis</label><select id="homeAxis"><option value="">None</option><option>X</option><option>Y</option><option>Z</option></select></div>
+    <div><label class="field">Feedrate (mm/min)</label><input id="feedrate" type="number" min="60" max="30000"></div>
+  </div>
+
+  <label class="field">Allowed print states</label>
+  <div id="allowedStates" class="checks">
+    <label><input type="checkbox" value="standby">Standby</label>
+    <label><input type="checkbox" value="printing">Printing</label>
+    <label><input type="checkbox" value="paused">Paused</label>
+    <label><input type="checkbox" value="any">Any</label>
+  </div>
+
+  <label class="field">Axes that must already be homed</label>
+  <div id="requiredAxes" class="checks">
+    <label><input type="checkbox" value="x">X</label>
+    <label><input type="checkbox" value="y">Y</label>
+    <label><input type="checkbox" value="z">Z</label>
+  </div>
+
+  <div class="checks" style="margin-top:11px">
+    <label><input id="confirm" type="checkbox">Require second press</label>
+  </div>
+
+  <div class="row" style="margin-top:14px">
+    <button id="save" class="action">Save button</button>
+    <button id="test" class="action secondary">Test highlight</button>
+  </div>
+  <div id="saveStatus" class="help" style="margin-top:9px"></div>
+
+  <hr class="divider">
+  <h3>General settings</h3>
+  <label class="field">Jog steps, comma separated</label>
+  <input id="jogSteps" value="0.1, 1, 10">
+  <div class="row" style="margin-top:12px">
+    <button id="saveGeneral" class="action">Save steps</button>
+    <button id="restore" class="action danger">Restore default map</button>
+  </div>
+
+  <hr class="divider">
+  <h3>TM1637 jog-step display</h3>
+  <p class="help">Uses BCM GPIO numbering. Defaults: CLK GPIO17 (physical pin 11), DIO GPIO27 (physical pin 13). For a 5 V display, use a proper bidirectional level shifter on CLK and DIO.</p>
+  <div class="checks">
+    <label><input id="displayEnabled" type="checkbox">Enable TM1637</label>
+    <label><input id="displayColon" type="checkbox">Show centre colon</label>
+  </div>
+  <div class="grid2">
+    <div><label class="field">CLK GPIO (BCM)</label><input id="displayClk" type="number" min="0" max="27" value="17"></div>
+    <div><label class="field">DIO GPIO (BCM)</label><input id="displayDio" type="number" min="0" max="27" value="27"></div>
+    <div><label class="field">Brightness (0–7)</label><input id="displayBrightness" type="number" min="0" max="7" value="4"></div>
+    <div><label class="field">Test duration (seconds)</label><input id="displayTestSeconds" type="number" min="0.5" max="10" step="0.5" value="2"></div>
+  </div>
+  <div class="row" style="margin-top:12px">
+    <button id="saveDisplay" class="action">Save display</button>
+    <button id="testDisplay" class="action secondary">Test 88:88</button>
+  </div>
+  <div id="displayStatus" class="help" style="margin-top:9px">Display disabled.</div>
+
+  <label class="field">New screen PIN (4–12 digits)</label>
+  <div class="row">
+    <input id="newPin" inputmode="numeric" maxlength="12" style="max-width:180px">
+    <button id="changePin" class="action secondary">Change PIN</button>
+  </div>
+</section>
+</main>
+
+<script>
+const layout=[
+  ["KEY_ESC","KEY_TAB","KEY_EQUAL","FN"],
+  ["NUMLOCK","KEY_KPSLASH","KEY_KPASTERISK","KEY_BACKSPACE"],
+  ["KEY_KP7","KEY_KP8","KEY_KP9","KEY_KPMINUS"],
+  ["KEY_KP4","KEY_KP5","KEY_KP6","KEY_KPPLUS"],
+  ["KEY_KP1","KEY_KP2","KEY_KP3","KEY_KPENTER"],
+  ["KEY_KP0","KEY_COMMA","KEY_KPDOT",null]
+];
+let config=null,selected="KEY_KP8",mode="run",lastSequence=-1,lastResultSequence=-1;
+let token=sessionStorage.getItem("pendantToken")||"";
+const keyEls={};
+
+function authHeaders(){return token?{"X-Pendant-Token":token}:{}}
+function addLog(text){
+  const log=document.getElementById("log");
+  const line=document.createElement("div");
+  line.textContent=new Date().toLocaleTimeString()+"  "+text;
+  log.prepend(line);
+}
+function setStatus(text){document.getElementById("status").textContent=text}
+function flash(code){const b=keyEls[code];if(!b)return;b.classList.add("active");setTimeout(()=>b.classList.remove("active"),190)}
+function checkedValues(id){return [...document.querySelectorAll(`#${id} input:checked`)].map(x=>x.value)}
+function setChecks(id,values){document.querySelectorAll(`#${id} input`).forEach(x=>x.checked=(values||[]).includes(x.value))}
+
+async function api(path,options={}){
+  options.headers={...(options.headers||{}),...authHeaders()};
+  const res=await fetch(path,options);
+  const data=await res.json().catch(()=>({ok:false,error:`HTTP ${res.status}`}));
+  if(res.status===403){token="";sessionStorage.removeItem("pendantToken");updateLock(false)}
+  if(!res.ok)throw new Error(data.error||`HTTP ${res.status}`);
+  return data;
+}
+
+async function unlock(){
+  const pin=prompt("Enter the pendant screen PIN:");
+  if(pin===null)return false;
+  try{
+    const data=await api("/api/unlock",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pin})});
+    token=data.token;sessionStorage.setItem("pendantToken",token);updateLock(true);setStatus("Screen controls unlocked for 15 minutes.");return true;
+  }catch(e){setStatus("Unlock failed: "+e.message);return false}
+}
+async function ensureUnlocked(){return token?true:await unlock()}
+function updateLock(unlocked){
+  const b=document.getElementById("lockBadge");
+  b.textContent=unlocked?"Screen unlocked":"Screen locked";
+  b.classList.toggle("ok",unlocked);b.classList.toggle("warn",!unlocked);
+  document.getElementById("unlock").textContent=unlocked?"Screen unlocked":"Unlock screen";
+}
+
+function render(){
+  const pad=document.getElementById("keypad");pad.innerHTML="";
+  Object.keys(keyEls).forEach(k=>delete keyEls[k]);
+  layout.forEach(row=>row.forEach(code=>{
+    if(!code)return;
+    const action=config.buttons[code]||{};
+    const b=document.createElement("button");
+    b.className="key";
+    if(code==="KEY_KPENTER")b.classList.add("enter");
+    if(code===selected&&mode==="edit")b.classList.add("selected");
+    if(action.action_type==="emergency_stop")b.classList.add("danger-key");
+    if(action.physical_available===false)b.classList.add("screen-only");
+    const shown=(code==="KEY_KP5")?`${action.label||"STEP"}`:(action.label||code);
+    if(shown.length>10)b.classList.add("small");
+    b.textContent=shown;b.dataset.code=code;
+    b.onclick=async()=>{
+      if(mode==="edit"){selected=code;render();fillEditor();return}
+      if(!(await ensureUnlocked()))return;
+      try{await api("/api/activate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({key:code})})}
+      catch(e){setStatus("Screen action failed: "+e.message)}
+    };
+    pad.appendChild(b);keyEls[code]=b;
+  }));
+}
+
+function fillEditor(){
+  const a=config.buttons[selected]||{};
+  document.getElementById("keyCode").value=selected;
+  document.getElementById("label").value=a.label||"";
+  document.getElementById("actionType").value=a.action_type||"none";
+  document.getElementById("command").value=a.command||"";
+  document.getElementById("jogX").value=a.jog?.x??0;
+  document.getElementById("jogY").value=a.jog?.y??0;
+  document.getElementById("jogZ").value=a.jog?.z??0;
+  document.getElementById("homeAxis").value=a.axis||"";
+  document.getElementById("feedrate").value=a.feedrate||3000;
+  document.getElementById("confirm").checked=!!a.confirm;
+  setChecks("allowedStates",a.allowed_states||["standby"]);
+  setChecks("requiredAxes",(a.require_homed||"").split(""));
+  document.getElementById("physicalNote").textContent=a.physical_available===false
+    ?"This keypad does not send an independent physical event for this key. It can still be used as an on-screen button."
+    :"Physical key detected and available.";
+}
+
+async function loadConfig(){
+  config=await api("/api/config");
+  document.getElementById("jogSteps").value=(config.jog_steps||[]).join(", ");
+  const d=config.display||{};
+  document.getElementById("displayEnabled").checked=!!d.enabled;
+  document.getElementById("displayColon").checked=d.colon!==false;
+  document.getElementById("displayClk").value=d.clk_gpio??17;
+  document.getElementById("displayDio").value=d.dio_gpio??27;
+  document.getElementById("displayBrightness").value=d.brightness??4;
+  document.getElementById("displayTestSeconds").value=d.test_seconds??2;
+  render();fillEditor();
+}
+function editorAction(){
+  const allowed=checkedValues("allowedStates");
+  return {
+    ...(config.buttons[selected]||{}),
+    label:document.getElementById("label").value,
+    action_type:document.getElementById("actionType").value,
+    command:document.getElementById("command").value,
+    jog:{x:Number(document.getElementById("jogX").value||0),y:Number(document.getElementById("jogY").value||0),z:Number(document.getElementById("jogZ").value||0)},
+    axis:document.getElementById("homeAxis").value,
+    feedrate:Number(document.getElementById("feedrate").value||3000),
+    allowed_states:allowed.length?allowed:["standby"],
+    require_homed:checkedValues("requiredAxes").join(""),
+    confirm:document.getElementById("confirm").checked
+  };
+}
+async function saveConfig(mutator,message){
+  if(!(await ensureUnlocked()))return;
+  try{
+    const fresh=await api("/api/config");mutator(fresh);
+    await api("/api/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(fresh)});
+    config=await api("/api/config");render();fillEditor();
+    document.getElementById("saveStatus").textContent=message;
+  }catch(e){document.getElementById("saveStatus").textContent="Save failed: "+e.message}
+}
+
+document.getElementById("save").onclick=()=>saveConfig(c=>{c.buttons[selected]=editorAction()},"Button saved.");
+document.getElementById("saveGeneral").onclick=()=>saveConfig(c=>{
+  c.jog_steps=document.getElementById("jogSteps").value.split(",").map(x=>Number(x.trim())).filter(x=>Number.isFinite(x)&&x>0);
+},"Jog steps saved.");
+document.getElementById("test").onclick=async()=>{try{await api("/api/simulate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({key:selected})})}catch(e){setStatus(e.message)}};
+document.getElementById("saveDisplay").onclick=()=>saveConfig(c=>{
+  const clk=Number(document.getElementById("displayClk").value);
+  const dio=Number(document.getElementById("displayDio").value);
+  if(clk===dio)throw new Error("CLK and DIO must use different GPIO pins");
+  c.display={
+    ...(c.display||{}),
+    enabled:document.getElementById("displayEnabled").checked,
+    driver:"tm1637",
+    clk_gpio:clk,
+    dio_gpio:dio,
+    brightness:Number(document.getElementById("displayBrightness").value),
+    colon:document.getElementById("displayColon").checked,
+    test_seconds:Number(document.getElementById("displayTestSeconds").value)
+  };
+},"Display settings saved.");
+document.getElementById("testDisplay").onclick=async()=>{
+  if(!(await ensureUnlocked()))return;
+  try{
+    const result=await api("/api/display/test",{method:"POST"});
+    document.getElementById("displayStatus").textContent=result.message;
+  }catch(e){document.getElementById("displayStatus").textContent="Display test failed: "+e.message}
+};
+document.getElementById("restore").onclick=async()=>{
+  if(!(await ensureUnlocked()))return;
+  if(!confirm("Restore the complete default button map? Your current config is already backed up on the printer."))return;
+  try{await api("/api/restore_defaults",{method:"POST"});await loadConfig();setStatus("Default button map restored.")}catch(e){setStatus("Restore failed: "+e.message)}
+};
+document.getElementById("changePin").onclick=async()=>{
+  if(!(await ensureUnlocked()))return;
+  const new_pin=document.getElementById("newPin").value.trim();
+  try{const r=await api("/api/change_pin",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({new_pin})});token="";sessionStorage.removeItem("pendantToken");updateLock(false);setStatus(r.message)}catch(e){setStatus("PIN change failed: "+e.message)}
+};
+document.getElementById("unlock").onclick=unlock;
+document.getElementById("runMode").onclick=()=>{mode="run";document.getElementById("runMode").classList.add("active");document.getElementById("editMode").classList.remove("active");render()};
+document.getElementById("editMode").onclick=()=>{mode="edit";document.getElementById("editMode").classList.add("active");document.getElementById("runMode").classList.remove("active");render();fillEditor()};
+
+setInterval(async()=>{
+  try{
+    const s=await api("/api/state");
+    updateLock(!!s.screen_unlocked);
+    const dev=document.getElementById("deviceBadge");
+    const keypad=s.device_connected?`Keypad: ${s.device_name}`:`Keypad disconnected${s.error?": "+s.error:""}`;
+    dev.textContent=`${keypad} | Klipper: ${s.printer_state} | Print: ${s.print_state}`;
+    dev.classList.toggle("ok",!!s.device_connected&&s.printer_state==="ready");
+    dev.classList.toggle("danger",s.printer_state==="shutdown"||s.printer_state==="error");
+    document.getElementById("stepBadge").textContent=`Step: ${s.jog_step} mm`;
+    const displayBadge=document.getElementById("displayBadge");
+    const displayStatus=document.getElementById("displayStatus");
+    if(!s.display_enabled){
+      displayBadge.textContent="Display: off";
+      displayBadge.classList.remove("ok","danger");
+      displayStatus.textContent="Display disabled.";
+    }else if(s.display_connected){
+      displayBadge.textContent=`Display: ${s.display_text||"ready"}`;
+      displayBadge.classList.add("ok");displayBadge.classList.remove("danger");
+      displayStatus.textContent=`TM1637 active: ${s.display_text||"ready"}`;
+    }else{
+      displayBadge.textContent="Display: error";
+      displayBadge.classList.add("danger");displayBadge.classList.remove("ok");
+      displayStatus.textContent=s.display_error||"Waiting for TM1637 display…";
+    }
+    const p=s.position||[0,0,0];
+    document.getElementById("positionBadge").textContent=`X ${Number(p[0]).toFixed(2)}  Y ${Number(p[1]).toFixed(2)}  Z ${Number(p[2]).toFixed(2)} | Homed: ${s.homed_axes||"none"}`;
+    if(keyEls["KEY_KP5"])keyEls["KEY_KP5"].textContent=`STEP ${s.jog_step}`;
+
+    if(s.sequence!==lastSequence){
+      if(lastSequence>=0&&s.last_key){flash(s.last_key);addLog(`${s.last_source}: ${s.last_key} → ${s.last_label}`)}
+      lastSequence=s.sequence;
+    }
+    if(s.result_sequence!==lastResultSequence){
+      if(lastResultSequence>=0&&s.last_live_result){setStatus(s.last_live_result);addLog(s.last_live_result)}
+      lastResultSequence=s.result_sequence;
+    }
+    if(s.action_busy)setStatus(`Running: ${s.action_name}`);
+  }catch(e){}
+},250);
+
+updateLock(!!token);
+loadConfig().catch(e=>setStatus("Unable to load config: "+e.message));
+</script>
+</body>
+</html>
