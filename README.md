@@ -35,7 +35,7 @@ Other Linux input keypads can work after changing `device_path` and button mappi
 ```bash
 cd ~
 git clone https://github.com/thatmanyouknow/Klipper-Pendant
-cd klipper-pendant
+cd Klipper-Pendant
 sudo bash install.sh
 ```
 
