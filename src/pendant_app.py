@@ -16,7 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
-from evdev import InputDevice, categorize, ecodes
+from evdev import InputDevice, categorize, ecodes, list_devices
 
 SOURCE_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = SOURCE_DIR.parent
@@ -43,6 +43,7 @@ ALLOWED_ACTIONS = {
     "pause", "resume", "cancel", "emergency_stop",
 }
 ALLOWED_PRINT_STATES = {"standby", "printing", "paused", "complete", "cancelled", "error", "any"}
+IDLE_AFTER_PRINT_STATES = {"complete", "cancelled"}
 
 
 def button(
@@ -850,7 +851,18 @@ def verify_common_safety(action: dict[str, Any], status: dict[str, Any], label: 
         return False, f"{label} blocked: Klipper is {printer_state}"
 
     allowed = action.get("allowed_states", ["standby"])
-    if "any" not in allowed and print_state not in allowed:
+    # Klipper leaves print_stats.state at "complete" or "cancelled" after a
+    # print ends, until the next print starts or Klipper restarts. The printer
+    # is idle at that point, so treat it as "standby" unless the button lists
+    # that state itself.
+    effective_state = print_state
+    if (
+        print_state in IDLE_AFTER_PRINT_STATES
+        and print_state not in allowed
+        and "standby" in allowed
+    ):
+        effective_state = "standby"
+    if "any" not in allowed and effective_state not in allowed:
         return False, f"{label} blocked: print state is {print_state}"
 
     required = str(action.get("require_homed", "")).lower()
@@ -1151,6 +1163,114 @@ def keypad_worker() -> None:
                     pass
 
 
+class ZeroBurstDetector:
+    """Spot the pad's "000" key.
+
+    On the DaKai pad the Y-home key normally sends KEY_COMMA on the main input.
+    After Num Lock is toggled the same key instead sends three quick KP0 presses
+    on the pad's second keyboard input.
+    """
+
+    def __init__(self, count: int = 3, window: float = 0.8) -> None:
+        self.count = count
+        self.window = window
+        self._times: list[float] = []
+
+    def feed(self, now: float) -> bool:
+        """Record one KP0 press; True when it completes a burst."""
+        self._times = [t for t in self._times if now - t <= self.window]
+        self._times.append(now)
+        if len(self._times) >= self.count:
+            self._times.clear()
+            return True
+        return False
+
+
+def scan_input_devices() -> list[tuple[str, str]]:
+    found: list[tuple[str, str]] = []
+    for path in list_devices():
+        try:
+            dev = InputDevice(path)
+        except OSError:
+            continue
+        try:
+            found.append((path, str(dev.name)))
+        finally:
+            dev.close()
+    return found
+
+
+def find_companion_keyboard_path(main_name: str, candidates: list[tuple[str, str]]) -> str | None:
+    """The pad's second keyboard input is named like the main one plus " Keyboard"."""
+    wanted = f"{main_name} Keyboard"
+    for path, name in candidates:
+        if name == wanted:
+            return path
+    return None
+
+
+def companion_worker() -> None:
+    """Read the pad's second keyboard input (Num Lock key and the 000 key).
+
+    Grabbing it stops Num Lock presses from reaching the kernel, which would
+    otherwise switch the pad's Num Lock state. Whatever state the pad is in, the
+    000 burst is treated as the Y-home (comma) key.
+    """
+    burst = ZeroBurstDetector()
+    while True:
+        device: InputDevice | None = None
+        try:
+            with _state_lock:
+                main_name = _state.get("device_name")
+            if not main_name:
+                time.sleep(2.0)
+                continue
+            path = find_companion_keyboard_path(str(main_name), scan_input_devices())
+            if path is None:
+                time.sleep(5.0)
+                continue
+
+            device = InputDevice(path)
+            try:
+                device.set_led(ecodes.LED_NUML, 0)
+            except OSError:
+                pass
+            device.grab()
+
+            for event in device.read_loop():
+                if event.type == ecodes.EV_LED and event.code == ecodes.LED_NUML:
+                    if event.value:
+                        try:
+                            device.set_led(ecodes.LED_NUML, 0)
+                        except OSError:
+                            pass
+                    continue
+
+                if event.type != ecodes.EV_KEY:
+                    continue
+                key_event = categorize(event)
+                if key_event.keystate != key_event.key_down:
+                    continue
+                key_code = key_event.keycode
+                if isinstance(key_code, list):
+                    key_code = key_code[0]
+                if key_code == "KEY_KP0" and burst.feed(time.monotonic()):
+                    register_key_event("KEY_COMMA", "physical", execute=True)
+
+        except Exception:
+            time.sleep(2.0)
+        finally:
+            if device is not None:
+                try:
+                    device.ungrab()
+                except OSError:
+                    pass
+                try:
+                    device.close()
+                except OSError:
+                    pass
+
+
 def create_token(client_ip: str) -> str:
     token = secrets.token_urlsafe(24)
     with _auth_lock:
@@ -1365,6 +1485,7 @@ def main() -> None:
     port = int(cfg.get("port", 7127))
 
     threading.Thread(target=keypad_worker, name="keypad", daemon=True).start()
+    threading.Thread(target=companion_worker, name="keypad-companion", daemon=True).start()
     threading.Thread(target=status_worker, name="moonraker-status", daemon=True).start()
     threading.Thread(target=display_worker, name="tm1637-display", daemon=True).start()
 
